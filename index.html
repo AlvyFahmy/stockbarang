@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Report Stok Barang</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#172033;font:15px/1.45 system-ui,sans-serif}
+header{position:sticky;top:0;background:#1d5fd1;color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 14px 12px;font-size:19px;font-weight:700}
+main{max-width:800px;margin:auto;padding:14px 14px 90px}
+.f{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}input{font:inherit;padding:8px;border:1px solid #d0d5dd;border-radius:6px;min-width:0;flex:1}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.k div{border:1px solid #e4e7ec;border-radius:12px;padding:12px;font-size:21px;font-weight:700}.k small{display:block;font-size:13px;font-weight:400;color:#667085}
+.s{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:8px;border-bottom:1px solid #e4e7ec;text-align:left}th{font-size:13px;color:#667085}
+.low{color:#b3261e;font-weight:700}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #e4e7ec;padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;background:none;font:inherit;padding:13px 2px;color:#667085}nav button[aria-pressed=true]{color:#1d5fd1;background:#eaf1fd;font-weight:700}
+</style></head><body>
+<header>Report Stok Barang</header>
+<main>
+<p id="status">Memuat database…</p>
+<div class="f"><input type="date" id="dari" aria-label="Dari tanggal"><input type="date" id="sampai" aria-label="Sampai tanggal"></div>
+<div class="f"><input id="cari" placeholder="Cari kode, nama, atau transaksi" aria-label="Cari"></div>
+<div id="isi"></div>
+<p><label>Buka file Excel dari perangkat: <input type="file" id="file" accept=".xlsx"></label></p>
+</main>
+<nav><button data-v="ring" aria-pressed="true">Ringkasan</button><button data-v="stok">Stok</button><button data-v="jual">Penjualan</button><button data-v="opn">Opname</button></nav>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script>
+const FILE='database_stockbarang.xlsx';
+const $=id=>document.getElementById(id);
+let D=null,view='ring';
+const n=v=>+v||0, fmt=v=>Math.round(v).toLocaleString('id-ID'), rp=v=>'Rp'+fmt(v);
+const serial=s=>s?Date.parse(s)/864e5+25569:null;
+const tgl=v=>typeof v==='number'?new Date((v-25569)*864e5).toLocaleDateString('id-ID',{timeZone:'UTC'}):(v||'');
+function baca(buf){
+  const wb=XLSX.read(buf);
+  const rows=(name,key)=>{if(!wb.Sheets[name])throw new Error('Sheet '+name+' tidak ada');return XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:''}).slice(1).filter(r=>r[key]!=='')};
+  D={barang:rows('Barang',0),masuk:rows('BarangMasuk',1),jual:rows('Penjualan',2),opname:rows('Opname',1)};
+  D.map={};
+  D.barang.forEach(r=>{const isi=n(r[3])||1,modal=n(r[5])/isi;D.map[r[0]]={kode:r[0],nama:r[1],besar:r[2],isi,kecil:r[4],modal,harga:Math.ceil(modal*(1+n(r[6]))-1e-6),awal:n(r[7]),masuk:0,laku:0}});
+  D.masuk.forEach(r=>{const b=D.map[r[1]];if(b)b.masuk+=n(r[3])*b.isi+n(r[4])});
+  D.jual.forEach(r=>{const b=D.map[r[2]];if(b)b.laku+=n(r[3])});
+}
+function tabel(head,rows){
+  const wrap=document.createElement('div'),t=document.createElement('table');wrap.className='s';
+  [head,...rows].forEach((r,i)=>{const tr=t.insertRow();r.forEach(c=>{const td=document.createElement(i?'td':'th');if(c&&c.low){td.textContent=c.v;td.className='low'}else td.textContent=c;tr.append(td)})});
+  wrap.append(t);if(!rows.length)wrap.append('Tidak ada data.');return wrap;
+}
+function render(){
+  if(!D)return;
+  const q=$('cari').value.toLowerCase(),a=serial($('dari').value),z=serial($('sampai').value);
+  const inRange=d=>(a===null||d>=a)&&(z===null||d<z+1);
+  const cocok=(...x)=>x.join(' ').toLowerCase().includes(q);
+  const jual=D.jual.filter(r=>inRange(r[0])),barang=Object.values(D.map),sisa=b=>b.awal+b.masuk-b.laku;
+  const box=$('isi');box.textContent='';
+  if(view==='ring'){
+    let omzet=0,laba=0,qty=0;
+    jual.forEach(r=>{const b=D.map[r[2]],t=n(r[3])*n(r[4]);omzet+=t;qty+=n(r[3]);if(b)laba+=t-n(r[3])*b.modal});
+    const k=document.createElement('div');k.className='k';
+    [['Omzet periode',rp(omzet)],['Laba kotor periode',rp(laba)],['Jumlah terjual',fmt(qty)],['Jenis barang',barang.length],['Total sisa stok',fmt(barang.reduce((s,b)=>s+sisa(b),0))],['Nilai modal stok',rp(barang.reduce((s,b)=>s+sisa(b)*b.modal,0))]]
+      .forEach(([label,v])=>{const d=document.createElement('div');d.textContent=v;const s=document.createElement('small');s.textContent=label;d.append(s);k.append(d)});
+    box.append(k);
+  }else if(view==='stok'){
+    box.append(tabel(['Kode','Nama','Harga jual','Total stok','Terjual','Sisa stok'],barang.filter(b=>cocok(b.kode,b.nama)).map(b=>[b.kode,b.nama,rp(b.harga),fmt(b.awal+b.masuk),fmt(b.laku),{v:`${fmt(sisa(b))} ${b.kecil}`,low:sisa(b)<=b.isi}])));
+  }else if(view==='jual'){
+    box.append(tabel(['Tanggal','No transaksi','Barang','Jumlah','Harga','Total'],jual.filter(r=>cocok(r[1],r[2],D.map[r[2]]?.nama)).map(r=>[tgl(r[0]),r[1],D.map[r[2]]?.nama||r[2],fmt(n(r[3])),rp(n(r[4])),rp(n(r[3])*n(r[4]))])));
+  }else{
+    box.append(tabel(['Tanggal','Barang','Fisik','Sistem','Selisih'],D.opname.filter(r=>inRange(r[0])&&cocok(r[1],D.map[r[1]]?.nama)).map(r=>{
+      const b=D.map[r[1]];if(!b)return[tgl(r[0]),r[1],'-','-','Kode tidak ada'];
+      const fisik=n(r[2])*b.isi+n(r[3]);
+      const sistem=b.awal+D.masuk.filter(m=>m[1]===r[1]&&m[0]<=r[0]).reduce((s,m)=>s+n(m[3])*b.isi+n(m[4]),0)-D.jual.filter(j=>j[2]===r[1]&&j[0]<=r[0]).reduce((s,j)=>s+n(j[3]),0);
+      return[tgl(r[0]),b.nama,fmt(fisik),fmt(sistem),{v:fmt(fisik-sistem),low:fisik<sistem}];
+    })));
+  }
+}
+function muat(buf,sumber){try{baca(buf);$('status').textContent='Data dari '+sumber;render()}catch(e){$('status').textContent='File tidak bisa dibaca: '+e.message}}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+['cari','dari','sampai'].forEach(i=>$(i).oninput=render);
+$('file').onchange=async e=>{const f=e.target.files[0];if(f)muat(await f.arrayBuffer(),f.name)};
+fetch(FILE+'?t='+Date.now()).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>muat(b,FILE)).catch(()=>$('status').textContent=`${FILE} belum ditemukan. Unggah ke folder yang sama, atau pilih file di bawah.`);
+</script></body></html>
